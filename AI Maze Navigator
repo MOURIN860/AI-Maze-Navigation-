@@ -1,0 +1,384 @@
+import pygame
+import random
+import heapq
+
+pygame.init()
+
+WIDTH = 900
+HEIGHT = 820
+ROWS = 20
+COLS = 20
+CELL_SIZE = 35
+
+SCREEN = pygame.display.set_mode((WIDTH, HEIGHT))
+pygame.display.set_caption("AI Maze Navigator - Dijkstra Game")
+
+FONT = pygame.font.SysFont("Arial", 24)
+BIG_FONT = pygame.font.SysFont("Arial", 42)
+
+WHITE = (255, 255, 255)
+BLACK = (0, 0, 0)
+GRAY = (120, 120, 120)
+GREEN = (0, 200, 0)
+RED = (220, 0, 0)
+BLUE = (0, 100, 255)
+YELLOW = (255, 255, 0)
+PURPLE = (180, 0, 255)
+CYAN = (0, 255, 255)
+ORANGE = (255, 140, 0)
+DARK = (30, 30, 30)
+
+NORMAL = 0
+WALL = 1
+WATER = 2
+TRAP = 3
+COIN = 4
+
+terrain_cost = {
+    NORMAL: 1,
+    WATER: 5,
+    TRAP: 10,
+    COIN: 1
+}
+
+maze = []
+player_pos = [0, 0]
+goal_pos = [ROWS - 1, COLS - 1]
+
+score = 0
+player_cost = 0
+coins_collected = 0
+show_hint = False
+
+
+def generate_maze():
+    global maze
+
+    maze = []
+
+    for row in range(ROWS):
+        current_row = []
+
+        for col in range(COLS):
+            cell = random.choices(
+                [NORMAL, WALL, WATER, TRAP, COIN],
+                weights=[65, 15, 10, 5, 5]
+            )[0]
+
+            current_row.append(cell)
+
+        maze.append(current_row)
+
+    maze[0][0] = NORMAL
+    maze[ROWS - 1][COLS - 1] = NORMAL
+
+
+def get_neighbors(node):
+    row, col = node
+
+    directions = [
+        (-1, 0),
+        (1, 0),
+        (0, -1),
+        (0, 1)
+    ]
+
+    neighbors = []
+
+    for dr, dc in directions:
+        nr = row + dr
+        nc = col + dc
+
+        if 0 <= nr < ROWS and 0 <= nc < COLS:
+            if maze[nr][nc] != WALL:
+                neighbors.append((nr, nc))
+
+    return neighbors
+
+
+def dijkstra(start, end):
+    pq = []
+    heapq.heappush(pq, (0, start))
+
+    distances = {start: 0}
+    parents = {}
+
+    while pq:
+        current_distance, current_node = heapq.heappop(pq)
+
+        if current_node == end:
+            break
+
+        for neighbor in get_neighbors(current_node):
+            row, col = neighbor
+
+            weight = terrain_cost[maze[row][col]]
+            distance = current_distance + weight
+
+            if neighbor not in distances or distance < distances[neighbor]:
+                distances[neighbor] = distance
+                parents[neighbor] = current_node
+
+                heapq.heappush(pq, (distance, neighbor))
+
+    path = []
+
+    if end not in parents:
+        return []
+
+    current = end
+
+    while current != start:
+        path.append(current)
+        current = parents[current]
+
+    path.append(start)
+    path.reverse()
+
+    return path
+
+
+def draw_grid(shortest_path):
+    SCREEN.fill(DARK)
+
+    for row in range(ROWS):
+        for col in range(COLS):
+
+            rect = pygame.Rect(
+                col * CELL_SIZE,
+                row * CELL_SIZE,
+                CELL_SIZE,
+                CELL_SIZE
+            )
+
+            cell = maze[row][col]
+
+            if cell == NORMAL:
+                color = WHITE
+
+            elif cell == WALL:
+                color = BLACK
+
+            elif cell == WATER:
+                color = BLUE
+
+            elif cell == TRAP:
+                color = RED
+
+            elif cell == COIN:
+                color = ORANGE
+
+            pygame.draw.rect(SCREEN, color, rect)
+            pygame.draw.rect(SCREEN, GRAY, rect, 1)
+
+    if show_hint:
+        for node in shortest_path:
+
+            row, col = node
+
+            rect = pygame.Rect(
+                col * CELL_SIZE + 8,
+                row * CELL_SIZE + 8,
+                CELL_SIZE - 16,
+                CELL_SIZE - 16
+            )
+
+            pygame.draw.rect(SCREEN, YELLOW, rect)
+
+    start_rect = pygame.Rect(0, 0, CELL_SIZE, CELL_SIZE)
+    pygame.draw.rect(SCREEN, GREEN, start_rect)
+
+    end_rect = pygame.Rect(
+        goal_pos[1] * CELL_SIZE,
+        goal_pos[0] * CELL_SIZE,
+        CELL_SIZE,
+        CELL_SIZE
+    )
+
+    pygame.draw.rect(SCREEN, PURPLE, end_rect)
+
+    player_rect = pygame.Rect(
+        player_pos[1] * CELL_SIZE + 5,
+        player_pos[0] * CELL_SIZE + 5,
+        CELL_SIZE - 10,
+        CELL_SIZE - 10
+    )
+
+    pygame.draw.rect(SCREEN, CYAN, player_rect)
+
+    pygame.draw.rect(SCREEN, BLACK, (0, 700, WIDTH, 120))
+
+    score_text = FONT.render(f"Score: {score}", True, WHITE)
+
+    cost_text = FONT.render(
+        f"Movement Cost: {player_cost}",
+        True,
+        WHITE
+    )
+
+    coin_text = FONT.render(
+        f"Coins: {coins_collected}",
+        True,
+        WHITE
+    )
+
+    help_text = FONT.render(
+        "Arrow Keys = Move | H = Hint Path | R = Restart",
+        True,
+        WHITE
+    )
+
+    SCREEN.blit(score_text, (20, 720))
+    SCREEN.blit(cost_text, (250, 720))
+    SCREEN.blit(coin_text, (550, 720))
+    SCREEN.blit(help_text, (20, 760))
+
+    pygame.display.update()
+
+
+def move_player(dx, dy):
+    global score
+    global player_cost
+    global coins_collected
+
+    new_row = player_pos[0] + dx
+    new_col = player_pos[1] + dy
+
+    if 0 <= new_row < ROWS and 0 <= new_col < COLS:
+
+        if maze[new_row][new_col] != WALL:
+
+            player_pos[0] = new_row
+            player_pos[1] = new_col
+
+            cell = maze[new_row][new_col]
+
+            player_cost += terrain_cost[cell]
+
+            if cell == COIN:
+                score += 10
+                coins_collected += 1
+                maze[new_row][new_col] = NORMAL
+
+            elif cell == WATER:
+                score -= 2
+
+            elif cell == TRAP:
+                score -= 5
+
+            else:
+                score += 1
+
+
+def game_over_screen(message):
+
+    while True:
+
+        SCREEN.fill(BLACK)
+
+        title = BIG_FONT.render(message, True, GREEN)
+
+        restart_text = FONT.render(
+            "Press R to Restart or Q to Quit",
+            True,
+            WHITE
+        )
+
+        SCREEN.blit(title, (WIDTH // 2 - 180, HEIGHT // 2 - 50))
+
+        SCREEN.blit(
+            restart_text,
+            (WIDTH // 2 - 180, HEIGHT // 2 + 20)
+        )
+
+        pygame.display.update()
+
+        for event in pygame.event.get():
+
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                return False
+
+            if event.type == pygame.KEYDOWN:
+
+                if event.key == pygame.K_r:
+                    return True
+
+                elif event.key == pygame.K_q:
+                    pygame.quit()
+                    return False
+
+
+def reset_game():
+    global player_pos
+    global score
+    global player_cost
+    global coins_collected
+
+    player_pos = [0, 0]
+
+    score = 0
+    player_cost = 0
+    coins_collected = 0
+
+    generate_maze()
+
+
+def game_loop():
+    global show_hint
+
+    reset_game()
+
+    running = True
+
+    while running:
+
+        shortest_path = dijkstra(
+            (player_pos[0], player_pos[1]),
+            (goal_pos[0], goal_pos[1])
+        )
+
+        draw_grid(shortest_path)
+
+        for event in pygame.event.get():
+
+            if event.type == pygame.QUIT:
+                running = False
+
+            if event.type == pygame.KEYDOWN:
+
+                if event.key == pygame.K_UP:
+                    move_player(-1, 0)
+
+                elif event.key == pygame.K_DOWN:
+                    move_player(1, 0)
+
+                elif event.key == pygame.K_LEFT:
+                    move_player(0, -1)
+
+                elif event.key == pygame.K_RIGHT:
+                    move_player(0, 1)
+
+                elif event.key == pygame.K_h:
+                    show_hint = not show_hint
+
+                elif event.key == pygame.K_r:
+                    reset_game()
+
+        if player_pos == [goal_pos[0], goal_pos[1]]:
+
+            won = game_over_screen(
+                f"YOU WON! SCORE: {score}"
+            )
+
+            if won:
+                reset_game()
+
+            else:
+                running = False
+
+    pygame.quit()
+
+
+if __name__ == "__main__":
+    game_loop()
